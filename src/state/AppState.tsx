@@ -12,7 +12,7 @@ import React, {
 import { AppState as RNAppState, Platform } from 'react-native';
 import { dateKey } from '../lib/dates';
 import { DEFAULT_CUSTOM, THEMES } from '../lib/theme';
-import { ensurePermission, notifyRefill, rescheduleAll, setupNotifications } from '../lib/notifications';
+import { ensurePermission, notifyRefill, rescheduleAll, setupNotifications, snoozeDose } from '../lib/notifications';
 import {
   MILESTONES,
   SURPRISE_EVERY,
@@ -69,6 +69,7 @@ const emptyState: Persisted = { meds: [], logs: {}, goals: [], settings: default
 export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 export type PromptAnswer = 'yes' | 'later' | 'missed';
+export type DosePromptTarget = { medId: string; time: string };
 
 interface Ctx {
   loaded: boolean;
@@ -80,6 +81,8 @@ interface Ctx {
   surprise: number;
   celebration: Celebration | null;
   promptVisible: boolean;
+  /** Set when a dose reminder was tapped: asks about that one dose. */
+  dosePrompt: DosePromptTarget | null;
   addMed: (m: Omit<Medication, 'id' | 'startDate' | 'active'>) => void;
   updateMed: (id: string, patch: Partial<Medication>) => void;
   deleteMed: (id: string) => void;
@@ -92,6 +95,8 @@ interface Ctx {
   dismissCelebration: () => void;
   openPrompt: () => void;
   answerPrompt: (a: PromptAnswer) => void;
+  openDosePrompt: (medId: string, time: string) => void;
+  answerDosePrompt: (a: 'yes' | 'snooze' | 'dismiss') => void;
   /** Pending (not yet taken) doses for today. */
   pendingToday: () => ReturnType<typeof dosesForDay>;
 }
@@ -115,6 +120,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [today, setToday] = useState(dateKey());
   const [celebrations, setCelebrations] = useState<Celebration[]>([]);
   const [promptVisible, setPromptVisible] = useState(false);
+  const [dosePrompt, setDosePrompt] = useState<DosePromptTarget | null>(null);
   const [foregroundTick, setForegroundTick] = useState(0);
   const ref = useRef<Persisted>(emptyState);
 
@@ -426,13 +432,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (a === 'later') return;
       const todayKey = dateKey();
       if (a === 'yes') {
-        const keys = dosesForDay(ref.current.meds, todayKey).map((s) => s.key);
+        // Only log doses whose time has already come, so a later dose today (e.g. the second
+        // of two) is still pending and its own reminder can still ask about it.
+        const now = new Date();
+        const nowHm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        const keys = dosesForDay(ref.current.meds, todayKey)
+          .filter((s) => s.time <= nowHm)
+          .map((s) => s.key);
         takeDoses(todayKey, keys, true);
       }
       const cur = ref.current;
       commit({ ...cur, settings: { ...cur.settings, lastPromptDate: todayKey } });
     },
     [commit, takeDoses],
+  );
+
+  const openDosePrompt = useCallback((medId: string, time: string) => {
+    const key = `${medId}|${time}`;
+    const done = ref.current.logs[dateKey()] ?? [];
+    if (done.includes(key)) return; // already logged, nothing to ask
+    setDosePrompt({ medId, time });
+  }, []);
+
+  const answerDosePrompt = useCallback(
+    (a: 'yes' | 'snooze' | 'dismiss') => {
+      const target = dosePrompt;
+      setDosePrompt(null);
+      if (!target || a === 'dismiss') return;
+      const med = ref.current.meds.find((m) => m.id === target.medId);
+      if (!med) return;
+      if (a === 'yes') {
+        takeDoses(dateKey(), [`${target.medId}|${target.time}`], true);
+      } else {
+        snoozeDose(med.name, med.id, target.time).catch(() => {});
+      }
+    },
+    [dosePrompt, takeDoses],
   );
 
   const dismissCelebration = useCallback(() => setCelebrations((q) => q.slice(1)), []);
@@ -446,6 +481,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     surprise,
     celebration: celebrations[0] ?? null,
     promptVisible,
+    dosePrompt,
     addMed,
     updateMed,
     deleteMed,
@@ -458,6 +494,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     dismissCelebration,
     openPrompt,
     answerPrompt,
+    openDosePrompt,
+    answerDosePrompt,
     pendingToday,
   };
 

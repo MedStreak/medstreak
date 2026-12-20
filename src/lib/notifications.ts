@@ -85,6 +85,9 @@ async function rescheduleInner(meds: Medication[], settings: Settings): Promise<
         categoryIdentifier: CATEGORY_DOSE,
         data: { type: 'dose', medId: med.id, time },
         sound: true,
+        // Every dose reminder (1st, 2nd, ...) gets the same loud, heads-up treatment.
+        priority: Notifications.AndroidNotificationPriority.MAX,
+        vibrate: [0, 250, 250, 250],
       };
       if (med.days && med.days.length > 0 && med.days.length < 7) {
         // Weekly or specific days: one repeating weekly alarm per chosen day (expo weekdays: 1 = Sunday).
@@ -141,6 +144,9 @@ export async function snoozeDose(medName: string, medId: string, time: string): 
       body: `Reminder for your ${formatTime(time)} dose. Don’t break the streak!`,
       categoryIdentifier: CATEGORY_DOSE,
       data: { type: 'dose', medId, time },
+      sound: true,
+      priority: Notifications.AndroidNotificationPriority.MAX,
+      vibrate: [0, 250, 250, 250],
     },
     trigger: {
       type: Notifications.SchedulableTriggerInputTypes.DATE,

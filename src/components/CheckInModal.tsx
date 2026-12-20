@@ -6,7 +6,33 @@ import { useApp } from '../state/AppState';
 
 /** The daily "Did you take your meds today?" popup. */
 export function CheckInModal() {
-  const { promptVisible, answerPrompt, pendingToday, streak } = useApp();
+  const { promptVisible, answerPrompt, pendingToday, streak, dosePrompt, answerDosePrompt, data } = useApp();
+  if (dosePrompt) {
+    const med = data.meds.find((m) => m.id === dosePrompt.medId);
+    if (med) {
+      return (
+        <Modal transparent animationType="slide" visible onRequestClose={() => answerDosePrompt('dismiss')}>
+          <View style={styles.backdrop}>
+            <View style={styles.sheet}>
+              <Text style={styles.emoji}>💊</Text>
+              <Text style={styles.title}>Did you take your {formatTime(dosePrompt.time)} dose?</Text>
+              <Text style={styles.streak}>{med.name}{med.dosage ? ` · ${med.dosage}` : ''}</Text>
+              <View style={{ height: 16 }} />
+              <Pressable style={[styles.btn, styles.yes]} onPress={() => answerDosePrompt('yes')}>
+                <Text style={styles.yesText}>Yes, I took it! ✅</Text>
+              </Pressable>
+              <Pressable style={[styles.btn, styles.later]} onPress={() => answerDosePrompt('snooze')}>
+                <Text style={styles.laterText}>Not yet, remind me in 10 min</Text>
+              </Pressable>
+              <Pressable onPress={() => answerDosePrompt('dismiss')} hitSlop={8}>
+                <Text style={styles.missed}>Close</Text>
+              </Pressable>
+            </View>
+          </View>
+        </Modal>
+      );
+    }
+  }
   if (!promptVisible) return null;
   const pending = pendingToday();
   return (

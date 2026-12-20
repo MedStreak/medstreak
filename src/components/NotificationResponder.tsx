@@ -7,7 +7,7 @@ import { useApp } from '../state/AppState';
 
 /** Handles taps and action buttons (Taken / Snooze) on notifications. */
 export function NotificationResponder() {
-  const { loaded, data, toggleDose, openPrompt } = useApp();
+  const { loaded, data, toggleDose, openPrompt, openDosePrompt } = useApp();
   const response = Notifications.useLastNotificationResponse();
   const handled = useRef<string | null>(null);
 
@@ -35,12 +35,13 @@ export function NotificationResponder() {
       } else if (response.actionIdentifier === ACTION_SNOOZE) {
         snoozeDose(med.name, med.id, payload.time).catch(() => {});
       } else {
-        openPrompt();
+        // Tapped the reminder itself: ask about this specific dose (works for 2nd, 3rd... doses too).
+        openDosePrompt(med.id, payload.time);
       }
     } else if (payload.type === 'checkin') {
       openPrompt();
     }
-  }, [loaded, response, data.meds, data.logs, toggleDose, openPrompt]);
+  }, [loaded, response, data.meds, data.logs, toggleDose, openPrompt, openDosePrompt]);
 
   return null;
 }
